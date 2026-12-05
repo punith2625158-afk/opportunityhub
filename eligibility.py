@@ -145,8 +145,15 @@ class Discovery:
         return dict(profile_required=False,matches=results,counts=counts)
 
 class PlainText(HTMLParser):
+    BLOCKS={'p','div','li','br','h1','h2','h3','h4','tr','section','ul','ol'}
     def __init__(self):super().__init__(convert_charrefs=True);self.parts=[]
-    def handle_data(self,data):self.parts.append(data.strip())
+    def handle_starttag(self,tag,attrs):
+        if tag in self.BLOCKS:self.parts.append('\n')
+    def handle_endtag(self,tag):
+        if tag in self.BLOCKS:self.parts.append('\n')
+    def handle_data(self,data):self.parts.append(data)
+    def text(self):
+        return '\n'.join(' '.join(line.split()) for line in ''.join(self.parts).splitlines() if line.strip())
 
 def greenhouse(board,fetch=None):
     """Retrieve public employer postings as review candidates, never as eligible matches."""
@@ -164,7 +171,7 @@ def greenhouse(board,fetch=None):
     for j in jobs[:5000]:
         if not isinstance(j,dict) or not j.get('title') or not j.get('absolute_url'):continue
         parser=PlainText();parser.feed(j.get('content') or '')
-        result.append(dict(title=j['title'],company=board,url=canonical_url(j['absolute_url']),location=(j.get('location') or {}).get('name'),description=' '.join(x for x in parser.parts if x),source_api=url,reviewed=False))
+        result.append(dict(title=j['title'],company=board,url=canonical_url(j['absolute_url']),location=(j.get('location') or {}).get('name'),description=parser.text(),source_api=url,reviewed=False))
     return result
 
 def main():

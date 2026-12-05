@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let config;
+let config, candidates=[];
 const e=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 async function api(path,data){const r=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-OpportunityHub':config.token},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j;}
 function notice(t){$('notice').textContent=t;}
@@ -25,7 +25,35 @@ async function main(){
     for(const [k,v] of fd){if(k==='kinds'||k==='modes'||!v.trim())continue;data[k]=nums.includes(k)?Number(v):bools.includes(k)?v==='true':['skills','authorized_countries','focus'].includes(k)?v.split(',').map(x=>x.trim()).filter(Boolean):v;}
     data.kinds=fd.getAll('kinds');data.modes=fd.getAll('modes');await api('/api/profile',data);notice('Profile saved locally');await refresh();
   }catch(err){notice(err.message);}};
-  $('discover').onsubmit=async ev=>{ev.preventDefault();const b=ev.target.querySelector('button');b.disabled=true;try{const result=await api('/api/discover',{board:$('board').value});const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));const a=e('a');a.href=url;a.download='review-candidates.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice(result.length+' raw candidates downloaded for review; none automatically published.');}catch(err){notice(err.message);}finally{b.disabled=false;}};
+  $('discover').onsubmit=async ev=>{
+    ev.preventDefault();const b=ev.target.querySelector('button');b.disabled=true;
+    try{
+      candidates=await api('/api/discover',{board:$('board').value});$('reviewPanel').hidden=true;
+      $('candidate').replaceChildren(e('option','Select a posting'));$('candidate').firstChild.value='';
+      candidates.forEach((r,i)=>{const opt=e('option',r.title+' · '+(r.location||'Unknown location'));opt.value=String(i);$('candidate').append(opt);});
+      $('candidateCount').textContent=candidates.length+' source candidates, not verified matches.';
+      notice('Source candidates fetched. Choose a posting to review.');
+    }catch(err){notice(err.message);}finally{b.disabled=false;}
+  };
+  $('extract').onclick=async()=>{
+    try{
+      if($('candidate').value==='')throw Error('Choose a posting');
+      const c=candidates[Number($('candidate').value)];
+      // Send only fields used by extractor, not the user's personal profile.
+      const d=await api('/api/extract',{candidate:c});
+      $('reviewText').textContent=d.source;$('unresolved').textContent=d.unresolved.join('\n');
+      $('reviewRecord').value=JSON.stringify(d.record,null,2);$('reviewSource').href=d.record.url;
+      $('confirmed').checked=false;$('reviewPanel').hidden=false;
+      notice(d.record.rules.length+' suggested rules; '+d.unresolved.length+' unresolved lines.');
+    }catch(err){notice(err.message);}
+  };
+  $('publish').onclick=async()=>{
+    try{
+      if(!$('confirmed').checked)throw Error('Confirm full source review first');
+      await api('/api/review',{record:JSON.parse($('reviewRecord').value),confirmed:true});
+      $('reviewPanel').hidden=true;notice('Reviewed listing saved; only eligible profiles will see it.');await refresh();
+    }catch(err){notice(err.message);}
+  };
   $('import').onclick=async()=>{try{const file=$('catalog').files[0];if(!file)throw Error('Select a JSON catalog');if(file.size>16000)throw Error('Use CLI import for files larger than 16 KB');const records=JSON.parse(await file.text());const r=await api('/api/catalog',{records});notice(r.imported+' reviewed-source records imported');await refresh();}catch(err){notice(err.message);}};
   await refresh();
 }

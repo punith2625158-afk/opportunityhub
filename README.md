@@ -20,11 +20,19 @@ python eligibility.py import data/reviewed-catalog.json
 python eligibility.py matches
 ~~~
 
-Use the source-discovery form on the home page or the CLI command. The discovery command reads the employer's public [Greenhouse Job Board API](https://docs.greenhouse.io/job-board) and saves raw job descriptions for review. It does not send profile data or infer eligibility from titles. The output is NOT a reviewed catalog. For scholarships, competitions and other sources, prepare reviewed records from official pages. No automatic extraction, live scholarship connector or continuous refresh is included yet.
+Use the source-discovery form on the home page or the CLI command. The discovery command reads the employer's public [Greenhouse Job Board API](https://docs.greenhouse.io/job-board) and saves raw job descriptions for review. It does not send profile data or infer eligibility from titles. The output is NOT a reviewed catalog. For scholarships, competitions and other sources, prepare reviewed records from official pages. A conservative extraction assistant proposes rules from supported explicit clauses; publication still requires full source review. Live scholarship connectors and continuous refresh are not included yet.
 
 Each reviewed catalog record must contain title, company, kind, url, mode, reviewed, checked_on (ISO date), open, deadline (ISO date or null for a confirmed rolling listing), source_evidence and rules. Each rule contains field, op, value, evidence. Operators: min/max for numeric fields, eq for scalar fields, in for allowed text values, has_all for skills. Mark reviewed true only after checking all applicable terms and confirming the listing is open. An empty rule list requires explicit review that there are no restrictions. See examples/catalog.synthetic.json for the format; its fictional listing is deliberately ineligible. Unsupported compound conditions or qualifications must remain unreviewed rather than approximated. For authorization rules, use authorized_countries with has_all and explicit country names. Optional focus tags are source-reviewed and matched against the user's requested target fields; use consistent vocabulary. Job and internship work modes cannot be marked not_applicable.
 
 Profile and catalog are stored locally in SQLite; do not upload real profile information to GitHub. The matching tests exercise exact thresholds, unknowns, stale data, preferences, atomic import and a mocked official-feed response. Live provider requests have not been validated here.
+
+## v1.4 — Source-to-rule review workflow
+
+Fetch a public Greenhouse board from the home page, choose a posting, and select Extract eligibility draft. The parser recognizes a narrow grammar for explicit 10-point CGPA, age, experience, graduation year, study year, income and enrollment conditions. It retains source excerpts and exposes every unrecognized line rather than treating them as unrestricted eligibility. No LLM, API key or profile transmission is required.
+
+Review the original page and edit the proposed JSON record before confirming publication. Category, work mode, current open status, deadline, focus tags and unsupported restrictions must be manually checked. Drafts are closed/unreviewed by default; they cannot enter the eligible feed. The JSON review endpoint requires affirmative confirmation and non-placeholder source evidence. It trusts the local reviewer's judgment, not a cryptographic proof of source completeness. Large postings exceeding the existing 16 KB request limit cannot be extracted through the browser; use the Python extraction module locally for those descriptions. An unsupported rule must not be omitted just to publish a match.
+
+The extraction tests cover explicit rules, unsupported alternatives, HTML source boundaries and draft isolation. The implementation does not automatically determine arbitrary natural-language eligibility or automatically publish raw jobs.
 
 ## What is included
 

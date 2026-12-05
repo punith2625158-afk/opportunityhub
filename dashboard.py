@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from opportunityhub import Tracker, KINDS, TRANSITIONS
 from planner import plan, export_csv
 from eligibility import Discovery, greenhouse
+from extraction import draft, approve
 from urllib.error import URLError
 
 STATIC = Path(__file__).resolve().parent / 'web'
@@ -65,8 +66,15 @@ def make_server(tracker, port=8765):
                 if not isinstance(b,dict):raise ValueError('JSON object required')
                 if self.path=='/api/profile':return self.send(200,discovery.save_profile(b))
                 if self.path=='/api/discover':
-                    try:return self.send(200,greenhouse(b['board']))
+                    try:
+                        candidates=greenhouse(b['board'])
+                        return self.send(200,candidates)
                     except (URLError,TimeoutError,OSError):return self.send(502,{'error':'Employer board unavailable; retry or check the board token'})
+                if self.path=='/api/extract':
+                    return self.send(200,draft(b['candidate']))
+                if self.path=='/api/review':
+                    record=approve(b['record'],b.get('confirmed'))
+                    return self.send(200,{'imported':discovery.import_catalog([record])})
                 if self.path=='/api/catalog':return self.send(200,{'imported':discovery.import_catalog(b['records'])})
                 if self.path=='/api/opportunities':
                     oid,created=tracker.add(b['company'],b['title'],b['url'],b.get('deadline'),b.get('kind','other'))

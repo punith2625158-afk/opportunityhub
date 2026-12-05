@@ -1,0 +1,28 @@
+[
+  {
+    "title": "Synthetic internship — test only",
+    "company": "Example organization",
+    "kind": "internship",
+    "url": "https://example.com/internship",
+    "mode": "remote",
+    "reviewed": false,
+    "checked_on": "2027-01-01",
+    "open": false,
+    "deadline": "2027-01-31",
+    "source_evidence": "Fictional schema example, not a real opportunity. Never mark this fixture as reviewed.",
+    "rules": [
+      {
+        "field": "study_year",
+        "op": "min",
+        "value": 3,
+        "evidence": "Illustrative requirement only"
+      },
+      {
+        "field": "cgpa",
+        "op": "min",
+        "value": 7,
+        "evidence": "Illustrative requirement only"
+      }
+    ]
+  }
+]

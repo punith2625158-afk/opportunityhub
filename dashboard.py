@@ -7,11 +7,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from opportunityhub import Tracker, KINDS, TRANSITIONS
 from planner import plan, export_csv
+from eligibility import Discovery
 
 STATIC = Path(__file__).resolve().parent / 'web'
 
 def make_server(tracker, port=8765):
     secret=secrets.token_urlsafe(32)
+    discovery=Discovery(tracker)
     class Handler(BaseHTTPRequestHandler):
         def valid_host(self):
             return self.headers.get('Host') in {f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}'}
@@ -32,7 +34,11 @@ def make_server(tracker, port=8765):
             if not self.valid_host():return self.send(403,{'error':'Invalid Host'})
             p=urlsplit(self.path);q=parse_qs(p.query)
             try:
-                if p.path=='/':return self.send(200,(STATIC/'index.html').read_bytes(),'text/html; charset=utf-8')
+                if p.path=='/':return self.send(200,(STATIC/'discover.html').read_bytes(),'text/html; charset=utf-8')
+                if p.path=='/tracker':return self.send(200,(STATIC/'index.html').read_bytes(),'text/html; charset=utf-8')
+                if p.path=='/discover.js':return self.send(200,(STATIC/'discover.js').read_bytes(),'application/javascript; charset=utf-8')
+                if p.path=='/api/profile':return self.send(200,discovery.get_profile())
+                if p.path=='/api/matches':return self.send(200,discovery.matches())
                 if p.path=='/style.css':return self.send(200,(STATIC/'style.css').read_bytes(),'text/css; charset=utf-8')
                 if p.path=='/app.js':return self.send(200,(STATIC/'app.js').read_bytes(),'application/javascript; charset=utf-8')
                 if p.path=='/api/config':return self.send(200,{'token':secret,'kinds':KINDS,'transitions':{k:sorted(v) for k,v in TRANSITIONS.items()}})
@@ -56,6 +62,8 @@ def make_server(tracker, port=8765):
                 if not 0<length<=16384:return self.send(400,{'error':'Invalid body length'})
                 b=json.loads(self.rfile.read(length))
                 if not isinstance(b,dict):raise ValueError('JSON object required')
+                if self.path=='/api/profile':return self.send(200,discovery.save_profile(b))
+                if self.path=='/api/catalog':return self.send(200,{'imported':discovery.import_catalog(b['records'])})
                 if self.path=='/api/opportunities':
                     oid,created=tracker.add(b['company'],b['title'],b['url'],b.get('deadline'),b.get('kind','other'))
                     return self.send(201 if created else 200,{'id':oid,'created':created})

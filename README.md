@@ -4,7 +4,27 @@
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 ![Dependencies](https://img.shields.io/badge/runtime_dependencies-0-16803c)
 
-A local-first student opportunity workspace for organizing internships, jobs, scholarships, competitions and training programs. Track deadlines, maintain application history and understand your progress without uploading personal records to a third-party service.
+An eligibility-first student opportunity discovery and application workspace. The home page shows only open, freshly reviewed listings whose encoded requirements match the user's local profile. Unknown or failed requirements are excluded, not ranked as low-quality matches. The separate tracker preserves manual application records.
+
+## Eligibility-first discovery (v1.3)
+
+Open the home page, complete your profile, and import a catalog reviewed against official eligibility terms. Supported fields include degree, study year, graduation year, CGPA on a 10-point scale, country, state, age, experience, skills, enrollment and optional scholarship criteria. Missing details are unknown, not zero. Types and work modes are optional hard preferences.
+
+The engine evaluates every explicit requirement (AND). A failed condition excludes the listing; missing profile values, an incomplete source review, unknown preferred work mode or a source review older than seven days suppress it. Expired and closed listings are excluded. The match card shows source links and rule evidence. There is no guarantee of acceptance or legal eligibility beyond the reviewed, encoded terms.
+
+### Source discovery and catalog review
+
+~~~bash
+python eligibility.py discover COMPANY_BOARD_TOKEN --output data/review-candidates.json
+python eligibility.py import data/reviewed-catalog.json
+python eligibility.py matches
+~~~
+
+The discovery command reads the employer's public [Greenhouse Job Board API](https://docs.greenhouse.io/job-board) and saves raw job descriptions for review. It does not send profile data or infer eligibility from titles. The output is NOT a reviewed catalog. For scholarships, competitions and other sources, prepare reviewed records from official pages. No automatic extraction, live scholarship connector or continuous refresh is included yet.
+
+Each reviewed catalog record must contain title, company, kind, url, mode, reviewed, checked_on (ISO date), open, deadline (ISO date or null for a confirmed rolling listing), source_evidence and rules. Each rule contains field, op, value, evidence. Operators: min/max for numeric fields, eq for scalar fields, in for allowed text values, has_all for skills. Mark reviewed true only after checking all applicable terms and confirming the listing is open. An empty rule list requires explicit review that there are no restrictions. See examples/catalog.synthetic.json for the format; its fictional listing is deliberately ineligible. Unsupported compound conditions or qualifications must remain unreviewed rather than approximated. Work authorization must be interpreted for the source jurisdiction; a single boolean cannot model multiple countries.
+
+Profile and catalog are stored locally in SQLite; do not upload real profile information to GitHub. The matching tests exercise exact thresholds, unknowns, stale data, preferences, atomic import and a mocked official-feed response. Live provider requests have not been validated here.
 
 ## What is included
 
@@ -31,7 +51,7 @@ Python 3.11 or newer. No package installation, accounts, API keys or GPU require
 python dashboard.py
 ~~~
 
-Open http://127.0.0.1:8765. Add opportunities manually using their original source links. All data stays in the local database.
+Open http://127.0.0.1:8765 for eligibility discovery. Open /tracker for saved application history, planning and manual records. All data stays in the local database.
 
 ### Command-line alternative
 
@@ -87,4 +107,4 @@ Tests cover concurrent duplicates, invalid URLs, state transitions, deadline ord
 
 The planner assumes all applications are ready to work on now, effort can be split, and every day has the same available time. Scores are user judgments rather than hiring predictions. Plans are suggestions, not automatic applications or reminders.
 
-This is a single-user local prototype. The server binds only to 127.0.0.1, validates Host, requires a session-generated write token and checks the Origin header when present. No external requests or automated applications are performed. Other processes running on your machine may access the local service/database; this is not a multi-tenant authentication system. Deadline alerts are displayed in the dashboard, not sent in the background. Analytics count stages actually visited, so an offer without an interview does not increase the interview count. No live opportunity feed is included yet. Never commit the local database or real personal records.
+This is a single-user local prototype. The server binds only to 127.0.0.1, validates Host, requires a session-generated write token and checks the Origin header when present. The optional CLI employer-feed discovery performs public GET requests; profile data is never transmitted. No automated applications are performed. Other processes running on your machine may access the local service/database; this is not a multi-tenant authentication system. Deadline alerts are displayed in the dashboard, not sent in the background. Analytics count stages actually visited, so an offer without an interview does not increase the interview count. Only the Greenhouse candidate adapter is included; reviewed catalog curation and freshness checks remain necessary. Never commit the local database or real personal records.

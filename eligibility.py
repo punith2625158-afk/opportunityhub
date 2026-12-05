@@ -181,9 +181,10 @@ def greenhouse(board,fetch=None):
     else:payload=fetch(url)
     jobs=payload.get('jobs')
     if not isinstance(jobs,list):raise ValueError('Invalid board response')
+    if len(jobs)>5000:raise ValueError('Board exceeds supported size; no partial snapshot accepted')
     result=[]
-    for j in jobs[:5000]:
-        if not isinstance(j,dict) or not j.get('title') or not j.get('absolute_url'):continue
+    for j in jobs:
+        if not isinstance(j,dict) or not j.get('title') or not j.get('absolute_url'):raise ValueError('Incomplete Greenhouse posting')
         parser=PlainText();parser.feed(j.get('content') or '')
         result.append(dict(title=j['title'],company=board,url=canonical_url(j['absolute_url']),location=(j.get('location') or {}).get('name'),description=parser.text(),source_api=url,reviewed=False))
     return result

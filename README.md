@@ -14,7 +14,8 @@ An eligibility-first student opportunity discovery and application workspace. Th
 - Complex alternatives: rules are mandatory AND clauses; any_of is a list of OR groups, each of which must have at least one satisfied clause. Unknown alternatives never become automatic passes unless another branch is satisfied. Example: any_of: [[CGPA >= 8 rule, experience >= 12 months rule]].
 - Linked-source refresh compares SHA-256 hashes of normalized postings. Changes, disappearance and fetch failures withhold prior reviewed records. Unchanged snapshots do not renew human-review freshness. A reviewer must reapprove changed or stale listings.
 - Local new-match and seven-day deadline alerts, with acknowledgment. No email/push delivery or external scheduler.
-- Optional foreground source watcher: python refresh.py --interval 3600 (keep the process running). One-shot: python refresh.py.
+- Save up to 20 source subscriptions in the dashboard. Refresh scans these boards for new raw candidates, persists their latest snapshot, and rechecks linked reviewed records. Load scanned candidates from the separate source-review controls. Raw records are never automatically published. A failed source clears its candidate cache.
+- Optional foreground source watcher: python refresh.py --interval 3600 (keep the process running). One-shot: python refresh.py. This scans saved subscriptions even if no listing has been reviewed yet. It does not run when the process is stopped.
 
 Provider documentation: [Lever](https://github.com/lever/postings-api), [Codeforces](https://codeforces.com/apiHelp/methods), [Ollama](https://ollama.com/blog/structured-outputs). Scholarship and MyGov pages are official source links, not automatic live feeds. No claim of universal web coverage, automated legal eligibility or production readiness.
 

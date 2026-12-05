@@ -3,7 +3,7 @@ import argparse,json,time
 from pathlib import Path
 from eligibility import Discovery
 from opportunityhub import Tracker
-from sources import refresh_sources
+from subscriptions import Subscriptions
 from alerts import alerts
 
 def main():
@@ -13,7 +13,7 @@ def main():
     d=Discovery(Tracker(a.db))
     try:
         while True:
-            r=refresh_sources(d);notices=alerts(d)
+            r=Subscriptions(d).scan();notices=alerts(d)
             print(json.dumps({'refresh':r,'new':len(notices['new']),'due':len(notices['due'])}),flush=True)
             if not a.interval:break
             time.sleep(a.interval)

@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let config, candidates=[];
+let config, candidates=[], boards=[];
 const e=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 async function api(path,data){const r=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-OpportunityHub':config.token},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j;}
 function notice(t){$('notice').textContent=t;}
@@ -44,7 +44,21 @@ async function main(){
     notice(d.record.rules.length+' suggested rules; full review required.');
   }
   $('manualDraft').onclick=async()=>{try{await showDraft({title:$('manualTitle').value,company:$('manualCompany').value,url:$('manualUrl').value,description:$('manualText').value});}catch(err){notice(err.message);}};
-  $('refreshSources').onclick=async()=>{const b=$('refreshSources');b.disabled=true;try{const r=await api('/api/refresh',{});notice(r.boards+' boards checked · '+(r.changed+r.missing+r.unavailable)+' records withheld for review');await refresh();}catch(err){notice(err.message);}finally{b.disabled=false;}};
+  async function loadBoards(){
+    boards=await api('/api/boards');
+    $('savedBoards').replaceChildren(e('option','Select a saved source'));$('savedBoards').firstChild.value='';
+    boards.forEach((b,i)=>{const opt=e('option',b.provider+' / '+b.board);opt.value=String(i);$('savedBoards').append(opt);});
+  }
+  function selectedBoard(){if($('savedBoards').value==='')throw Error('Select a saved source');return boards[Number($('savedBoards').value)];}
+  $('subscribe').onclick=async()=>{try{await api('/api/subscribe',{provider:$('provider').value,board:$('board').value});await loadBoards();notice('Source saved. Refresh to scan it.');}catch(err){notice(err.message);}};
+  $('removeBoard').onclick=async()=>{try{await api('/api/unsubscribe',selectedBoard());await loadBoards();notice('Subscription removed');}catch(err){notice(err.message);}};
+  $('loadCandidates').onclick=async()=>{try{
+    candidates=await api('/api/candidates?'+new URLSearchParams(selectedBoard()));
+    $('reviewPanel').hidden=true;$('candidate').replaceChildren(e('option','Select a posting'));$('candidate').firstChild.value='';
+    candidates.forEach((r,i)=>{const opt=e('option',r.title+' · '+(r.location||'Unknown location'));opt.value=String(i);$('candidate').append(opt);});
+    $('candidateCount').textContent=candidates.length+' scanned candidates for review';
+  }catch(err){notice(err.message);}};
+  $('refreshSources').onclick=async()=>{const b=$('refreshSources');b.disabled=true;try{const r=await api('/api/refresh',{});notice(r.candidates+' review candidates · '+(r.refresh.changed+r.refresh.missing+r.refresh.unavailable)+' reviewed records withheld · '+r.errors.length+' source failures');await refresh();}catch(err){notice(err.message);}finally{b.disabled=false;}};
   $('ack').onclick=async()=>{try{await api('/api/acknowledge',{});await refresh();}catch(err){notice(err.message);}};
   $('extract').onclick=async()=>{
     try{
@@ -62,6 +76,6 @@ async function main(){
     }catch(err){notice(err.message);}
   };
   $('import').onclick=async()=>{try{const file=$('catalog').files[0];if(!file)throw Error('Select a JSON catalog');if(file.size>500000)throw Error('Use CLI import for files larger than 500 KB');const records=JSON.parse(await file.text());const r=await api('/api/catalog',{records});notice(r.imported+' reviewed-source records imported');await refresh();}catch(err){notice(err.message);}};
-  await refresh();
+  await loadBoards();await refresh();
 }
 main().catch(err=>notice(err.message));

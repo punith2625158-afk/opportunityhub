@@ -12,6 +12,7 @@ from extraction import draft, approve
 from sources import fetch_board, refresh_sources
 from ai_extract import suggest
 from alerts import alerts, acknowledge
+from subscriptions import Subscriptions
 from urllib.error import URLError
 
 STATIC = Path(__file__).resolve().parent / 'web'
@@ -19,6 +20,7 @@ STATIC = Path(__file__).resolve().parent / 'web'
 def make_server(tracker, port=8765):
     secret=secrets.token_urlsafe(32)
     discovery=Discovery(tracker)
+    subscriptions=Subscriptions(discovery)
     class Handler(BaseHTTPRequestHandler):
         def valid_host(self):
             return self.headers.get('Host') in {f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}'}
@@ -45,6 +47,8 @@ def make_server(tracker, port=8765):
                 if p.path=='/api/profile':return self.send(200,discovery.get_profile())
                 if p.path=='/api/matches':return self.send(200,discovery.matches())
                 if p.path=='/api/alerts':return self.send(200,alerts(discovery))
+                if p.path=='/api/boards':return self.send(200,subscriptions.list())
+                if p.path=='/api/candidates':return self.send(200,subscriptions.candidates(q.get('provider',[''])[0],q.get('board',[''])[0]))
                 if p.path=='/style.css':return self.send(200,(STATIC/'style.css').read_bytes(),'text/css; charset=utf-8')
                 if p.path=='/app.js':return self.send(200,(STATIC/'app.js').read_bytes(),'application/javascript; charset=utf-8')
                 if p.path=='/api/config':return self.send(200,{'token':secret,'kinds':KINDS,'transitions':{k:sorted(v) for k,v in TRANSITIONS.items()}})
@@ -79,7 +83,11 @@ def make_server(tracker, port=8765):
                         try:return self.send(200,suggest(b['candidate']))
                         except (OSError,TimeoutError):return self.send(502,{'error':'Local Ollama unavailable; use rule extraction instead'})
                     return self.send(200,draft(b['candidate']))
-                if self.path=='/api/refresh':return self.send(200,refresh_sources(discovery))
+                if self.path=='/api/subscribe':
+                    subscriptions.add(b['provider'],b['board']);return self.send(200,{'saved':True})
+                if self.path=='/api/unsubscribe':
+                    subscriptions.remove(b['provider'],b['board']);return self.send(200,{'removed':True})
+                if self.path=='/api/refresh':return self.send(200,subscriptions.scan())
                 if self.path=='/api/acknowledge':return self.send(200,{'acknowledged':acknowledge(discovery)})
                 if self.path=='/api/review':
                     record=approve(b['record'],b.get('confirmed'))

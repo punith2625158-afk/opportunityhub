@@ -39,3 +39,11 @@ class EligibilityTests(unittest.TestCase):
         rows=greenhouse('example',lambda url:{'jobs':[{'title':'Intern','absolute_url':'https://example.com/1','content':'<p>Python</p>','location':{'name':'Remote'}}]})
         self.assertFalse(rows[0]['reviewed']);self.assertIn('Python',rows[0]['description'])
         with self.assertRaises(ValueError):greenhouse('../bad',lambda url:{})
+
+    def test_focus_and_work_authorization(self):
+        r=item(focus=['Data Science'],rules=[dict(field='authorized_countries',op='has_all',value=['India'],evidence='Authorized to work in India')])
+        self.assertEqual(evaluate(r,{'focus':['data science'],'authorized_countries':['India']},TODAY)['status'],'eligible')
+        self.assertEqual(evaluate(r,{'focus':['software engineering'],'authorized_countries':['India']},TODAY)['status'],'ineligible')
+        self.assertEqual(evaluate(r,{'focus':['data science']},TODAY)['status'],'unverified')
+        self.assertEqual(evaluate(item(),{'cgpa':8,'focus':['data science']},TODAY)['status'],'unverified')
+        with self.assertRaises(ValueError):evaluate(item(mode='not_applicable'),{'cgpa':8},TODAY)

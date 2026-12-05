@@ -12,7 +12,7 @@ from opportunityhub import Tracker, KINDS, canonical_url
 NUMERIC={'age':(0,120),'study_year':(1,12),'graduation_year':(1900,2200),'cgpa':(0,10),'annual_income_inr':(0,10**10),'experience_months':(0,1200)}
 TEXT={'country','state','degree','field','category'}
 BOOLEAN={'first_generation','currently_enrolled','work_authorized'}
-LIST={'skills'}
+LIST={'skills','authorized_countries'}
 FIELDS=set(NUMERIC)|TEXT|BOOLEAN|LIST
 MODES={'remote','hybrid','onsite'}
 MAX_AGE_DAYS=7
@@ -38,17 +38,20 @@ def field_value(field,value):
         if type(value) is not bool:raise ValueError('Boolean required')
         return value
     if field in LIST:
-        if not isinstance(value,list) or len(value)>100:raise ValueError('Invalid skills')
+        if not isinstance(value,list) or len(value)>100:raise ValueError('Invalid '+field)
         return sorted(set(clean(x) for x in value))
     raise ValueError('Unknown field')
 
 def profile(data):
-    if not isinstance(data,dict) or set(data)-FIELDS-{'kinds','modes'}:raise ValueError('Unknown profile fields')
+    if not isinstance(data,dict) or set(data)-FIELDS-{'kinds','modes','focus'}:raise ValueError('Unknown profile fields')
     p={k:field_value(k,v) for k,v in data.items() if k in FIELDS and v is not None}
     for key,allowed in [('kinds',set(KINDS)),('modes',MODES)]:
         values=data.get(key,[])
         if not isinstance(values,list) or any(not isinstance(v,str) or v not in allowed for v in values):raise ValueError('Invalid '+key)
         p[key]=sorted(set(values))
+    focus=data.get('focus',[])
+    if not isinstance(focus,list) or len(focus)>50:raise ValueError('Invalid focus preferences')
+    p['focus']=sorted(set(clean(x) for x in focus))
     return p
 
 def normalize_rule(r):
@@ -69,13 +72,17 @@ def catalog_record(r):
     required={'title','company','kind','url','mode','reviewed','checked_on','open','deadline','rules','source_evidence'}
     if not required<=set(r):raise ValueError('Incomplete catalog record')
     if r['kind'] not in KINDS or r['mode'] not in MODES|{'unknown','not_applicable'}:raise ValueError('Invalid kind or mode')
+    if r['kind'] in ('job','internship') and r['mode']=='not_applicable':raise ValueError('Work mode required for jobs and internships (use unknown when not stated)')
+    focus=r.get('focus',[])
+    if not isinstance(focus,list) or len(focus)>50:raise ValueError('Invalid listing focus')
+    focus=sorted(set(clean(x) for x in focus))
     if type(r['reviewed']) is not bool or type(r['open']) is not bool:raise ValueError('Review and open status must be boolean')
     if not isinstance(r['source_evidence'],str) or not r['source_evidence'].strip() or len(r['source_evidence'])>4000:raise ValueError('Source evidence required')
     if not isinstance(r['rules'],list) or len(r['rules'])>100:raise ValueError('Invalid rules')
     # Rules are a conjunction. An unconditional listing must be explicitly reviewed.
     rules=[normalize_rule(x) for x in r['rules']]
     for key in ('title','company'):clean(r[key])
-    return dict(title=r['title'].strip(),company=r['company'].strip(),kind=r['kind'],url=canonical_url(r['url']),mode=r['mode'],reviewed=r['reviewed'],checked_on=day(r['checked_on']).isoformat(),open=r['open'],deadline=day(r['deadline']).isoformat() if r['deadline'] is not None else None,rules=rules,source_evidence=r['source_evidence'].strip())
+    return dict(title=r['title'].strip(),company=r['company'].strip(),kind=r['kind'],url=canonical_url(r['url']),mode=r['mode'],focus=focus,reviewed=r['reviewed'],checked_on=day(r['checked_on']).isoformat(),open=r['open'],deadline=day(r['deadline']).isoformat() if r['deadline'] is not None else None,rules=rules,source_evidence=r['source_evidence'].strip())
 
 def evaluate(raw,p,today=None):
     r=catalog_record(raw);p=profile(p);today=today or date.today()
@@ -85,11 +92,15 @@ def evaluate(raw,p,today=None):
     if age<0 or age>MAX_AGE_DAYS:unknown.append('source review stale or future dated')
     if not r['open'] or (r['deadline'] and day(r['deadline'])<today):fail.append('closed or expired')
     if p['kinds'] and r['kind'] not in p['kinds']:fail.append('outside selected categories')
+    if p['focus']:
+        if not r['focus']:unknown.append('listing field not confirmed')
+        elif not set(p['focus'])&set(r['focus']):fail.append('outside selected fields')
     if p['modes'] and r['mode']!='not_applicable':
         if r['mode']=='unknown':unknown.append('work mode not confirmed')
         elif r['mode'] not in p['modes']:fail.append('outside selected work modes')
     for rule in r['rules']:
         f,op,v=rule['field'],rule['op'],rule['value']
+        if f=='work_authorized':unknown.append('authorization jurisdiction must be encoded using authorized_countries');continue
         if f not in p:unknown.append('missing profile: '+f);continue
         x=p[f]
         ok={'eq':lambda:x==v,'min':lambda:x>=v,'max':lambda:x<=v,'in':lambda:x in v,'has_all':lambda:set(v)<=set(x)}[op]()
@@ -164,7 +175,7 @@ def main():
     g=sub.add_parser('discover');g.add_argument('board');g.add_argument('--output',required=True)
     a=p.parse_args()
     if a.cmd=='discover':
-        candidates=greenhouse(a.board);Path(a.output).write_text(json.dumps(candidates,indent=2),encoding='utf-8');print(json.dumps({'review_candidates':len(candidates),'published_matches':0}));return
+        candidates=greenhouse(a.board);output=Path(a.output);output.parent.mkdir(parents=True,exist_ok=True);output.write_text(json.dumps(candidates,indent=2),encoding='utf-8');print(json.dumps({'review_candidates':len(candidates),'published_matches':0}));return
     Path(a.db).parent.mkdir(parents=True,exist_ok=True)
     d=Discovery(Tracker(a.db))
     if a.cmd=='profile':result=d.save_profile(json.loads(Path(a.file).read_text(encoding='utf-8')))

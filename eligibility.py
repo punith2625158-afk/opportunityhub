@@ -79,10 +79,16 @@ def catalog_record(r):
     if type(r['reviewed']) is not bool or type(r['open']) is not bool:raise ValueError('Review and open status must be boolean')
     if not isinstance(r['source_evidence'],str) or not r['source_evidence'].strip() or len(r['source_evidence'])>4000:raise ValueError('Source evidence required')
     if not isinstance(r['rules'],list) or len(r['rules'])>100:raise ValueError('Invalid rules')
-    # Rules are a conjunction. An unconditional listing must be explicitly reviewed.
     rules=[normalize_rule(x) for x in r['rules']]
+    groups=r.get('any_of',[])
+    if not isinstance(groups,list) or len(groups)>20:raise ValueError('Invalid alternative groups')
+    if any(not isinstance(g,list) or not 1<=len(g)<=20 for g in groups):raise ValueError('Invalid alternative group')
+    groups=[[normalize_rule(x) for x in g] for g in groups]
+    source=r.get('source')
+    if source is not None:
+        if not isinstance(source,dict) or set(source)!={'provider','board','digest'} or source['provider'] not in ('greenhouse','lever','codeforces') or not isinstance(source['board'],str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}',source['board']) or not isinstance(source['digest'],str) or not re.fullmatch(r'[a-f0-9]{64}',source['digest']):raise ValueError('Invalid source identity')
     for key in ('title','company'):clean(r[key])
-    return dict(title=r['title'].strip(),company=r['company'].strip(),kind=r['kind'],url=canonical_url(r['url']),mode=r['mode'],focus=focus,reviewed=r['reviewed'],checked_on=day(r['checked_on']).isoformat(),open=r['open'],deadline=day(r['deadline']).isoformat() if r['deadline'] is not None else None,rules=rules,source_evidence=r['source_evidence'].strip())
+    return dict(title=r['title'].strip(),company=r['company'].strip(),kind=r['kind'],url=canonical_url(r['url']),mode=r['mode'],focus=focus,reviewed=r['reviewed'],checked_on=day(r['checked_on']).isoformat(),open=r['open'],deadline=day(r['deadline']).isoformat() if r['deadline'] is not None else None,rules=rules,any_of=groups,source=source,source_evidence=r['source_evidence'].strip())
 
 def evaluate(raw,p,today=None):
     r=catalog_record(raw);p=profile(p);today=today or date.today()
@@ -98,14 +104,21 @@ def evaluate(raw,p,today=None):
     if p['modes'] and r['mode']!='not_applicable':
         if r['mode']=='unknown':unknown.append('work mode not confirmed')
         elif r['mode'] not in p['modes']:fail.append('outside selected work modes')
-    for rule in r['rules']:
+    def check(rule):
         f,op,v=rule['field'],rule['op'],rule['value']
-        if f=='work_authorized':unknown.append('authorization jurisdiction must be encoded using authorized_countries');continue
-        if f not in p:unknown.append('missing profile: '+f);continue
+        if f=='work_authorized' or f not in p:return None
         x=p[f]
-        ok={'eq':lambda:x==v,'min':lambda:x>=v,'max':lambda:x<=v,'in':lambda:x in v,'has_all':lambda:set(v)<=set(x)}[op]()
-        if ok:passed.append(rule)
-        else:fail.append('requirement not met: '+f)
+        return {'eq':lambda:x==v,'min':lambda:x>=v,'max':lambda:x<=v,'in':lambda:x in v,'has_all':lambda:set(v)<=set(x)}[op]()
+    for rule in r['rules']:
+        result=check(rule)
+        if result is True:passed.append(rule)
+        elif result is False:fail.append('requirement not met: '+rule['field'])
+        else:unknown.append('missing or ambiguous profile: '+rule['field'])
+    for group in r['any_of']:
+        results=[check(rule) for rule in group]
+        if True in results:passed.extend(rule for rule,result in zip(group,results) if result is True)
+        elif all(result is False for result in results):fail.append('no alternative requirement met')
+        else:unknown.append('alternative eligibility unresolved')
     status='ineligible' if fail else 'unverified' if unknown else 'eligible'
     return dict(status=status,failed=fail,unknown=unknown,passed=passed)
 
@@ -137,6 +150,7 @@ class Discovery:
         counts=dict(eligible=0,ineligible=0,unverified=0);results=[]
         if p is None:return dict(profile_required=True,matches=[],counts=counts)
         p=json.loads(p[0])
+        today=today or date.today()
         for r in records:
             result=evaluate(r,p,today)
             counts[result['status']]+=1

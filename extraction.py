@@ -53,7 +53,7 @@ def draft(candidate,today=None):
     # work authorization. Reviewer explicitly confirms these fields.
     record=dict(title=candidate['title'],company=candidate['company'],
         url=canonical_url(candidate['url']),kind='other',mode='unknown',
-        focus=[],reviewed=False,checked_on=(today or date.today()).isoformat(),
+        focus=[],any_of=[],source=candidate.get('source'),reviewed=False,checked_on=(today or date.today()).isoformat(),
         open=False,deadline=None,rules=result['rules'],
         source_evidence='Review required: verify eligibility, opening status and source details.')
     return dict(record=record,unresolved=result['unresolved'],source=source,

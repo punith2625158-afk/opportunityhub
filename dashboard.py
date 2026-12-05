@@ -9,6 +9,9 @@ from opportunityhub import Tracker, KINDS, TRANSITIONS
 from planner import plan, export_csv
 from eligibility import Discovery, greenhouse
 from extraction import draft, approve
+from sources import fetch_board, refresh_sources
+from ai_extract import suggest
+from alerts import alerts, acknowledge
 from urllib.error import URLError
 
 STATIC = Path(__file__).resolve().parent / 'web'
@@ -41,6 +44,7 @@ def make_server(tracker, port=8765):
                 if p.path=='/discover.js':return self.send(200,(STATIC/'discover.js').read_bytes(),'application/javascript; charset=utf-8')
                 if p.path=='/api/profile':return self.send(200,discovery.get_profile())
                 if p.path=='/api/matches':return self.send(200,discovery.matches())
+                if p.path=='/api/alerts':return self.send(200,alerts(discovery))
                 if p.path=='/style.css':return self.send(200,(STATIC/'style.css').read_bytes(),'text/css; charset=utf-8')
                 if p.path=='/app.js':return self.send(200,(STATIC/'app.js').read_bytes(),'application/javascript; charset=utf-8')
                 if p.path=='/api/config':return self.send(200,{'token':secret,'kinds':KINDS,'transitions':{k:sorted(v) for k,v in TRANSITIONS.items()}})
@@ -61,17 +65,22 @@ def make_server(tracker, port=8765):
             if self.headers.get_content_type()!='application/json':return self.send(415,{'error':'JSON required'})
             try:
                 length=int(self.headers.get('Content-Length','0'))
-                if not 0<length<=16384:return self.send(400,{'error':'Invalid body length'})
+                if not 0<length<=524288:return self.send(400,{'error':'Invalid body length'})
                 b=json.loads(self.rfile.read(length))
                 if not isinstance(b,dict):raise ValueError('JSON object required')
                 if self.path=='/api/profile':return self.send(200,discovery.save_profile(b))
                 if self.path=='/api/discover':
                     try:
-                        candidates=greenhouse(b['board'])
+                        candidates=fetch_board(b.get('provider','greenhouse'),b['board'])
                         return self.send(200,candidates)
                     except (URLError,TimeoutError,OSError):return self.send(502,{'error':'Employer board unavailable; retry or check the board token'})
                 if self.path=='/api/extract':
+                    if b.get('ai') is True:
+                        try:return self.send(200,suggest(b['candidate']))
+                        except (OSError,TimeoutError):return self.send(502,{'error':'Local Ollama unavailable; use rule extraction instead'})
                     return self.send(200,draft(b['candidate']))
+                if self.path=='/api/refresh':return self.send(200,refresh_sources(discovery))
+                if self.path=='/api/acknowledge':return self.send(200,{'acknowledged':acknowledge(discovery)})
                 if self.path=='/api/review':
                     record=approve(b['record'],b.get('confirmed'))
                     return self.send(200,{'imported':discovery.import_catalog([record])})

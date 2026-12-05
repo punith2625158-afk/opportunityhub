@@ -1,45 +1,80 @@
 # OpportunityHub
 
-A local-first opportunity and job application tracker with a transactional state machine, durable SQLite storage and an audit trail. It is a small working prototype, not a live job board or automated application service.
+![CI](https://github.com/punith2625158-afk/opportunityhub/actions/workflows/ci.yml/badge.svg)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
+![Dependencies](https://img.shields.io/badge/runtime_dependencies-0-16803c)
 
-## Quick start
+A local-first student opportunity workspace for organizing internships, jobs, scholarships, competitions and training programs. Track deadlines, maintain application history and understand your progress without uploading personal records to a third-party service.
 
-Python 3.11+; no third-party dependencies.
+## What is included
 
-```bash
-python opportunityhub.py add "Example Co" "SDE Intern" "https://example.com/jobs/1" --deadline 2027-01-01
-python opportunityhub.py list
+- Responsive browser dashboard with search, category and status filters.
+- Application lifecycle, history and deadline reminders shown in the dashboard.
+- Analytics for current statuses and distinct opportunities that actually reached each stage.
+- Transactional SQLite persistence and canonical URL deduplication.
+- Command-line interface for automation and JSON output.
+- Automatic, nondestructive migration of the original tracker database.
+
+## Start in under a minute
+
+Python 3.11 or newer. No package installation, accounts, API keys or GPU required.
+
+~~~bash
+python dashboard.py
+~~~
+
+Open http://127.0.0.1:8765. Add opportunities manually using their original source links. All data stays in the local database.
+
+### Command-line alternative
+
+~~~bash
+python opportunityhub.py add "Example organization" "SDE Internship" "https://example.com/jobs/1" --kind internship --deadline 2027-01-01
+python opportunityhub.py list --kind internship --search SDE
 python opportunityhub.py move 1 applied
+python opportunityhub.py analytics
 python opportunityhub.py history 1
-python -m unittest discover -s tests -v
-```
+~~~
 
-Use `--db PATH` before the subcommand to choose a different database.
+Use --db PATH before the CLI subcommand or with dashboard.py to select a separate database. Back up your database before upgrading.
 
-## Engineering
+## Architecture
 
-- Canonical HTTP(S) URL deduplication: normalize hostname and default port, remove fragment, preserve query parameters.
-- SQLite uniqueness constraint and immediate transactions prevent concurrent duplicate records.
-- Explicit application lifecycle; repeated transitions are idempotent.
-- Status updates and audit entries commit together.
-- Deadline-ordered lists and JSON output.
-- Six local regression tests include concurrent duplicate submissions.
+~~~mermaid
+flowchart LR
+  Browser[Browser dashboard] --> API[Loopback JSON API]
+  CLI[Python CLI] --> Core[Tracker service]
+  API --> Core
+  Core --> DB[(SQLite)]
+  DB --> History[Transition history]
+~~~
 
-```mermaid
+The service normalizes HTTP(S) links while preserving query parameters that may identify different vacancies. A unique constraint and BEGIN IMMEDIATE protect duplicate inserts. Application state changes and audit entries commit together. The original database schema gains a type field with a safe "other" default, preserving existing records.
+
+~~~mermaid
 stateDiagram-v2
-    [*] --> saved
-    saved --> applied
-    saved --> withdrawn
-    applied --> interview
-    applied --> offer
-    applied --> rejected
-    applied --> withdrawn
-    interview --> offer
-    interview --> rejected
-    interview --> withdrawn
-    offer --> accepted
-    offer --> rejected
-    offer --> withdrawn
-```
+  [*] --> saved
+  saved --> applied
+  saved --> withdrawn
+  applied --> interview
+  applied --> offer
+  applied --> rejected
+  applied --> withdrawn
+  interview --> offer
+  interview --> rejected
+  interview --> withdrawn
+  offer --> accepted
+  offer --> rejected
+  offer --> withdrawn
+~~~
 
-The default database is ignored by Git. Use synthetic examples in public documentation; avoid committing personal application data. The system does not retrieve real job listings, follow URLs, send applications, or support multiple users. Deadline values are dates, not timezone-aware timestamps. It is an initial implementation based on the empty repository name, not a verified existing product specification.
+## Tests and quality
+
+~~~bash
+python -m unittest discover -s tests -v
+~~~
+
+Tests cover concurrent duplicates, invalid URLs, state transitions, deadline order, analytics and browser API request protections. CI runs on Python 3.11, 3.12 and 3.13. The CI badge reflects actual workflow results.
+
+## Security and limitations
+
+This is a single-user local prototype. The server binds only to 127.0.0.1, validates Host, requires a session-generated write token and checks the Origin header when present. No external requests or automated applications are performed. Other processes running on your machine may access the local service/database; this is not a multi-tenant authentication system. Deadline alerts are displayed in the dashboard, not sent in the background. Analytics count stages actually visited, so an offer without an interview does not increase the interview count. No live opportunity feed is included yet. Never commit the local database or real personal records.

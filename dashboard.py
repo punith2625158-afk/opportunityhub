@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from opportunityhub import Tracker, KINDS, TRANSITIONS
+from planner import plan, export_csv
 
 STATIC = Path(__file__).resolve().parent / 'web'
 
@@ -21,6 +22,7 @@ def make_server(tracker, port=8765):
             self.send_header('Content-Type',mime)
             self.send_header('Content-Length',str(len(data)))
             self.send_header('Cache-Control','no-store')
+            if mime.startswith('text/csv'): self.send_header('Content-Disposition','attachment; filename="opportunities.csv"')
             self.send_header('X-Content-Type-Options','nosniff')
             self.send_header('Referrer-Policy','no-referrer')
             self.send_header('X-Frame-Options','DENY')
@@ -36,9 +38,13 @@ def make_server(tracker, port=8765):
                 if p.path=='/api/config':return self.send(200,{'token':secret,'kinds':KINDS,'transitions':{k:sorted(v) for k,v in TRANSITIONS.items()}})
                 if p.path=='/api/opportunities':return self.send(200,tracker.list(q.get('status',[None])[0],q.get('kind',[None])[0],q.get('search',[None])[0]))
                 if p.path=='/api/analytics':return self.send(200,tracker.analytics())
+                if p.path=='/api/plan':
+                    rows=tracker.list(status='saved',kind=q.get('kind',[None])[0])
+                    return self.send(200,plan(rows,int(q.get('minutes',['60'])[0]),int(q.get('days',['7'])[0])))
+                if p.path=='/api/export.csv':return self.send(200,export_csv(tracker.list()).encode('utf-8-sig'),'text/csv; charset=utf-8')
                 if p.path.startswith('/api/history/'):return self.send(200,tracker.history(int(p.path.split('/')[-1])))
                 return self.send(404,{'error':'Not found'})
-            except (ValueError,TypeError):return self.send(400,{'error':'Invalid request'})
+            except (ValueError,TypeError) as e:return self.send(400,{'error':str(e)})
         def do_POST(self):
             if not self.valid_host() or self.headers.get('X-OpportunityHub')!=secret:
                 return self.send(403,{'error':'Invalid local request token'})
@@ -53,6 +59,9 @@ def make_server(tracker, port=8765):
                 if self.path=='/api/opportunities':
                     oid,created=tracker.add(b['company'],b['title'],b['url'],b.get('deadline'),b.get('kind','other'))
                     return self.send(201 if created else 200,{'id':oid,'created':created})
+                if self.path=='/api/priority':
+                    tracker.set_priority(b['id'],b['effort'],b['importance'])
+                    return self.send(200,{'updated':True})
                 if self.path=='/api/move':
                     if type(b['id']) is not int or not isinstance(b['status'],str):raise ValueError('Invalid transition')
                     return self.send(200,{'changed':tracker.transition(b['id'],b['status'])})

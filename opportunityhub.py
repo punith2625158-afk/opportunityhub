@@ -56,6 +56,11 @@ class Tracker:
             c.execute('BEGIN IMMEDIATE')
             if 'kind' not in {r['name'] for r in c.execute('PRAGMA table_info(opportunities)')}:
                 c.execute("ALTER TABLE opportunities ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'")
+            columns={r['name'] for r in c.execute('PRAGMA table_info(opportunities)')}
+            if 'effort' not in columns:
+                c.execute("ALTER TABLE opportunities ADD COLUMN effort INTEGER NOT NULL DEFAULT 30")
+            if 'importance' not in columns:
+                c.execute("ALTER TABLE opportunities ADD COLUMN importance INTEGER NOT NULL DEFAULT 3")
             c.execute('CREATE INDEX IF NOT EXISTS kind_status ON opportunities(kind,status)')
 
     @contextmanager
@@ -89,6 +94,14 @@ class Tracker:
             c.execute('INSERT INTO history(opportunity_id,old_status,new_status,changed_at) VALUES(?,?,?,?)',
                       (result.lastrowid,None,'saved',now))
             return result.lastrowid, True
+
+    def set_priority(self, oid, effort, importance):
+        if type(oid) is not int or type(effort) is not int or not 5<=effort<=480 or type(importance) is not int or not 1<=importance<=10:
+            raise ValueError('Effort must be 5–480 minutes and importance 1–10')
+        with self.connection() as c:
+            c.execute('BEGIN IMMEDIATE')
+            result=c.execute('UPDATE opportunities SET effort=?,importance=? WHERE id=?',(effort,importance,oid))
+            if result.rowcount!=1: raise ValueError('Unknown opportunity')
 
     def transition(self, oid, new_status):
         with self.connection() as c:

@@ -6,7 +6,7 @@ import re
 from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 from opportunityhub import Tracker, KINDS, canonical_url
 
 NUMERIC={'age':(0,120),'study_year':(1,12),'graduation_year':(1900,2200),'cgpa':(0,10),'annual_income_inr':(0,10**10),'experience_months':(0,1200)}
@@ -158,14 +158,45 @@ class Discovery:
         results.sort(key=lambda r:(r['deadline'] is None,r['deadline'] or '',r['title'].casefold(),r['url']))
         return dict(profile_required=False,matches=results,counts=counts)
 
+class NoSourceRedirect(HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        raise ValueError('Source redirects are not allowed')
+
+def source_json(url):
+    # Adapters construct fixed HTTPS endpoints; reject redirects rather than
+    # trusting an unexpected destination or treating a partial response as current.
+    opener=build_opener(ProxyHandler({}),NoSourceRedirect())
+    with opener.open(Request(url,headers={'Accept':'application/json','User-Agent':'OpportunityHub/2.1'}),timeout=15) as response:
+        body=response.read(12_000_001)
+    if len(body)>12_000_000:raise ValueError('Source response too large')
+    def pairs(items):
+        result={}
+        for key,value in items:
+            if key in result:raise ValueError('Duplicate source JSON key')
+            result[key]=value
+        return result
+    def invalid(value):raise ValueError('Invalid source JSON number')
+    def finite(value):
+        number=float(value)
+        if not math.isfinite(number):raise ValueError('Invalid source JSON number')
+        return number
+    return json.loads(body,object_pairs_hook=pairs,parse_constant=invalid,parse_float=finite)
+
 class PlainText(HTMLParser):
     BLOCKS={'p','div','li','br','h1','h2','h3','h4','tr','section','ul','ol'}
-    def __init__(self):super().__init__(convert_charrefs=True);self.parts=[]
+    def __init__(self):
+        super().__init__(convert_charrefs=True);self.parts=[];self.hidden=[]
     def handle_starttag(self,tag,attrs):
-        if tag in self.BLOCKS:self.parts.append('\n')
+        if tag in ('script','style','template'):
+            self.hidden.append(tag);return
+        if not self.hidden and tag in self.BLOCKS:self.parts.append('\n')
     def handle_endtag(self,tag):
+        if self.hidden:
+            if tag==self.hidden[-1]:self.hidden.pop()
+            return
         if tag in self.BLOCKS:self.parts.append('\n')
-    def handle_data(self,data):self.parts.append(data)
+    def handle_data(self,data):
+        if not self.hidden:self.parts.append(data)
     def text(self):
         return '\n'.join(' '.join(line.split()) for line in ''.join(self.parts).splitlines() if line.strip())
 
@@ -173,20 +204,19 @@ def greenhouse(board,fetch=None):
     """Retrieve public employer postings as review candidates, never as eligible matches."""
     if not isinstance(board,str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}',board):raise ValueError('Invalid Greenhouse board token')
     url='https://boards-api.greenhouse.io/v1/boards/'+board+'/jobs?content=true'
-    if fetch is None:
-        with urlopen(Request(url,headers={'Accept':'application/json','User-Agent':'OpportunityHub/1.3'}),timeout=15) as r:
-            body=r.read(12_000_001)
-        if len(body)>12_000_000:raise ValueError('Board response too large')
-        payload=json.loads(body)
-    else:payload=fetch(url)
+    payload=(fetch or source_json)(url)
+    if not isinstance(payload,dict):raise ValueError('Invalid board response')
     jobs=payload.get('jobs')
     if not isinstance(jobs,list):raise ValueError('Invalid board response')
     if len(jobs)>5000:raise ValueError('Board exceeds supported size; no partial snapshot accepted')
     result=[]
     for j in jobs:
         if not isinstance(j,dict) or not j.get('title') or not j.get('absolute_url'):raise ValueError('Incomplete Greenhouse posting')
-        parser=PlainText();parser.feed(j.get('content') or '')
-        result.append(dict(title=j['title'],company=board,url=canonical_url(j['absolute_url']),location=(j.get('location') or {}).get('name'),description=parser.text(),source_api=url,reviewed=False))
+        content=j.get('content') or ''
+        location=j.get('location') or {}
+        if not isinstance(j['title'],str) or not isinstance(content,str) or not isinstance(location,dict):raise ValueError('Invalid Greenhouse posting fields')
+        parser=PlainText();parser.feed(content)
+        result.append(dict(title=j['title'],company=board,url=canonical_url(j['absolute_url']),location=location.get('name'),description=parser.text(),source_api=url,reviewed=False))
     return result
 
 def main():

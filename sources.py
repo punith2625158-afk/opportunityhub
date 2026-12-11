@@ -3,18 +3,15 @@ import hashlib
 import json
 import re
 from datetime import datetime, timezone
-from urllib.request import Request, urlopen
-from eligibility import greenhouse, PlainText
+from eligibility import greenhouse, PlainText, source_json
 from opportunityhub import canonical_url
 
 PROVIDERS=('greenhouse','lever','codeforces')
 def get_json(url):
-    with urlopen(Request(url,headers={'Accept':'application/json','User-Agent':'OpportunityHub/2.0'}),timeout=15) as response:
-        data=response.read(12_000_001)
-    if len(data)>12_000_000:raise ValueError('Source response too large')
-    return json.loads(data)
+    return source_json(url)
 
 def plain(html):
+    if html is not None and not isinstance(html,str):raise ValueError('Invalid source HTML')
     parser=PlainText();parser.feed(html or '');return parser.text()
 
 def fetch_board(provider,board,fetch=None):
@@ -25,14 +22,18 @@ def fetch_board(provider,board,fetch=None):
     elif provider=='lever':
         url='https://api.lever.co/v0/postings/'+board+'?mode=json'
         data=fetch(url)
-        if not isinstance(data,list):raise ValueError('Invalid Lever response')
+        if not isinstance(data,list) or len(data)>5000:raise ValueError('Invalid or oversized Lever response')
         rows=[]
         for j in data:
             if not isinstance(j,dict) or not j.get('text') or not j.get('hostedUrl'):raise ValueError('Incomplete Lever posting')
+            sections=j.get('lists',[])
+            categories=j.get('categories') or {}
+            if not isinstance(j['text'],str) or not isinstance(sections,list) or not isinstance(categories,dict) or any(not isinstance(section,dict) for section in sections):raise ValueError('Invalid Lever posting fields')
             parts=[j.get('descriptionPlain') or plain(j.get('description'))]
-            for section in j.get('lists',[]):parts.extend([section.get('text',''),plain(section.get('content'))])
+            for section in sections:parts.extend([section.get('text',''),plain(section.get('content'))])
             parts.append(j.get('additionalPlain') or plain(j.get('additional')))
-            rows.append(dict(title=j['text'],company=board,url=canonical_url(j['hostedUrl']),location=(j.get('categories') or {}).get('location'),description='\n'.join(parts),source_api=url,reviewed=False))
+            if not all(isinstance(part,str) for part in parts):raise ValueError('Invalid Lever description')
+            rows.append(dict(title=j['text'],company=board,url=canonical_url(j['hostedUrl']),location=categories.get('location'),description='\n'.join(parts),source_api=url,reviewed=False))
     else:
         if board!='public':raise ValueError('Codeforces board must be public')
         url='https://codeforces.com/api/contest.list?gym=false'
@@ -40,6 +41,7 @@ def fetch_board(provider,board,fetch=None):
         if not isinstance(data,dict) or data.get('status')!='OK' or not isinstance(data.get('result'),list):raise ValueError('Invalid Codeforces response')
         rows=[]
         for j in data['result']:
+            if not isinstance(j,dict):raise ValueError('Invalid contest record')
             if j.get('phase')!='BEFORE':continue
             start=datetime.fromtimestamp(j['startTimeSeconds'],timezone.utc).isoformat()
             rows.append(dict(title=j['name'],company='Codeforces',url='https://codeforces.com/contest/'+str(int(j['id'])),location='Online',description='Scheduled start (UTC): '+start+'\nVerify registration status and contest-specific eligibility on the official page.',source_api=url,reviewed=False))

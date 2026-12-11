@@ -19,8 +19,8 @@ TRANSITIONS = {
 
 
 def canonical_url(raw):
-    if not isinstance(raw, str) or any(c.isspace() for c in raw.strip()):
-        raise ValueError('URL must not contain whitespace')
+    if not isinstance(raw, str) or len(raw)>4096 or any(ord(c)<32 or ord(c)==127 for c in raw) or '\\' in raw or any(c.isspace() for c in raw.strip()):
+        raise ValueError('URL must not contain whitespace, controls or backslashes')
     p = urlsplit(raw.strip())
     if p.scheme not in ('http', 'https') or not p.hostname or p.username is not None or p.password is not None:
         raise ValueError('Provide an HTTP(S) opportunity URL without credentials')
